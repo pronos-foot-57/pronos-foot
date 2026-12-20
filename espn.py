@@ -6,7 +6,7 @@ FLUX = "https://site.api.espn.com/apis/site/v2/sports/soccer/{}/scoreboard?dates
 JOURS = 16
 # nom football-data.co.uk -> mots à retrouver dans le nom ESPN (plusieurs essais possibles)
 ALIAS = {"Man City": ["manchester city"], "Man United": ["manchester united"], "Nott'm Forest": ["nottingham"], "Wolves": ["wolverhampton"],
-         "West Brom": ["west bromwich"], "Ath Madrid": ["atletico"], "Ath Bilbao": ["athletic"], "Espanol": ["espanyol"], "La Coruna": ["coruna"],
+         "West Brom": ["west bromwich"], "Ath Madrid": ["atletico"], "Ath Bilbao": ["athletic"], "Espanol": ["espanyol"], "La Coruna": ["coruna", "deportivo"],
          "Inter": ["internazionale", "inter"], "FC Koln": ["cologne", "koln"], "Ein Frankfurt": ["frankfurt"], "M'gladbach": ["monchengladbach", "gladbach"],
          "Bayern Munich": ["bayern"], "RB Leipzig": ["leipzig"], "Schalke 04": ["schalke"], "St Pauli": ["pauli"], "Werder Bremen": ["bremen"],
          "Paris SG": ["paris saint germain"], "Paris FC": ["paris fc"], "St Etienne": ["etienne"], "Rennes": ["rennes", "rennais"],
