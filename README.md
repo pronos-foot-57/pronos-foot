@@ -1,4 +1,4 @@
-# Pronos foot
+# ParionsSafe
 
 Probabilités des matchs de Ligue 1, Premier League, Liga, Serie A et Bundesliga, recalculées chaque nuit. Aucune IA, aucun jeton, aucun serveur à payer.
 
