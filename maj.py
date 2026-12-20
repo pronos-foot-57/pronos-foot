@@ -2,7 +2,7 @@
 import csv, io, json, os, sys, time, urllib.request
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
-import apprend, bilan, chasse, coupe, espn, modele, sites
+import apprend, bilan, chasse, coupe, espn, modele, sites, tickets
 
 SITE = "https://www.football-data.co.uk"
 LIGUES = [("F1", "F2", "Ligue 1"), ("E0", "E1", "Premier League"), ("SP1", "SP2", "Liga"),
@@ -189,6 +189,7 @@ def main():
     journal = page.get("journal")
     try:
         journal = bilan.met_a_jour(json.loads(json.dumps(journal)), sortie, maintenant, lire, {**FLUX, "CDF": "fra.coupe_de_france"})
+        journal = tickets.met_a_jour(journal, sortie, moy, maintenant)
     except Exception as e:
         print("  bilan impossible, journal précédent gardé :", repr(e))
     res = chasse.recents(maintenant, lambda c: lignes(resultats(c)), nombre, lit_date)
