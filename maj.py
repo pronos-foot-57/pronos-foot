@@ -1,12 +1,14 @@
 """Télécharge les résultats de football-data.co.uk et écrit data.json pour la page."""
-import csv, io, json, sys, time, urllib.request
+import csv, io, json, os, sys, time, urllib.request
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
-import coupe, modele
+import coupe, espn, modele
 
 SITE = "https://www.football-data.co.uk"
 LIGUES = [("F1", "F2", "Ligue 1"), ("E0", "E1", "Premier League"), ("SP1", "SP2", "Liga"),
           ("I1", "I2", "Serie A"), ("D1", "D2", "Bundesliga")]
+FLUX = {"F1": "fra.1", "E0": "eng.1", "SP1": "esp.1", "I1": "ita.1", "D1": "ger.1"}
+CACHE = ".cache"     # fichiers de résultats gardés pour la journée
 SAISONS = 5          # saison en cours + 4 précédentes
 
 
@@ -21,6 +23,19 @@ def telecharge(chemin):
             if essai == 3:
                 raise
             time.sleep(10 * essai)
+
+
+def resultats(chemin):
+    """Fichier de résultats : téléchargé une fois par jour, puis relu depuis le disque."""
+    nom = os.path.join(CACHE, f"{date.today():%Y%m%d}-" + chemin.replace("/", "-"))
+    if os.path.exists(nom):
+        with open(nom, "rb") as f:
+            return f.read()
+    octets = telecharge(chemin)
+    os.makedirs(CACHE, exist_ok=True)
+    with open(nom, "wb") as f:
+        f.write(octets)
+    return octets
 
 
 def lignes(octets):
@@ -64,7 +79,7 @@ def match(r, div):
             "cotes": cotes(r), **{c: nombre(r, c) for c in ("FTHG", "FTAG", "HST", "AST", "HS", "AS")}}
 
 
-def ligue(d1, d2, nom, prochains, maintenant, telecharge=telecharge, garde=None):
+def ligue(d1, d2, nom, prochains, maintenant, telecharge=resultats, garde=None, flux=()):
     an = maintenant.year if maintenant.month >= 7 else maintenant.year - 1
     matchs = []
     for s in range(an - SAISONS + 1, an + 1):
@@ -77,22 +92,39 @@ def ligue(d1, d2, nom, prochains, maintenant, telecharge=telecharge, garde=None)
                         matchs.append(m)
     pays = modele.Pays(matchs)
     p = pays.prepare(maintenant.date() + timedelta(days=1))
-    sortie = []
-    for r in prochains:
+    debut = date(an, 7, 1)
+    clubs = {c for m in matchs if not m["div"] and m["date"] >= debut for c in (m["dom"], m["ext"])}
+    londres = ZoneInfo("Europe/London")
+    a_venir = {}
+    for r in prochains:              # cotes moyennes du marché
         if r.get("Div") != d1 or not r.get("Date"):
             continue
         m = match(r, 0)
         h = [int(v) for v in (r.get("Time") or "12:00").split(":")[:2]]
-        quand = datetime(m["date"].year, m["date"].month, m["date"].day, *h, tzinfo=ZoneInfo("Europe/London")).astimezone(timezone.utc)
-        if quand < maintenant or not p or m["dom"] not in pays.i or m["ext"] not in pays.i:
+        quand = datetime(m["date"].year, m["date"].month, m["date"].day, *h, tzinfo=londres).astimezone(timezone.utc)
+        a_venir[m["dom"], m["ext"]] = {"quand": quand, "heure": bool(r.get("Time")), "cotes": m["cotes"], "cotes25": cotes25(r), "bk": None}
+    for a in flux:                   # ESPN : plus frais, donc prioritaire quand il y a des cotes
+        dom, ext = espn.retrouve(a["dom"], clubs), espn.retrouve(a["ext"], clubs)
+        if not dom or not ext or dom == ext:
+            print("  club non reconnu :", a["dom"], "/", a["ext"])
             continue
-        l, e = pays.buts(p, m["dom"], m["ext"])
+        v = a_venir.setdefault((dom, ext), {"cotes": None, "cotes25": None, "bk": None})
+        v.update(quand=a["quand"], heure=a["heure"])
+        if a["cotes"]:
+            v.update(cotes=a["cotes"], bk=a["bk"])
+            if a["buts"] and a["buts"][0] == 2.5:
+                v["cotes25"] = a["buts"][1]
+    sortie = []
+    for (dom, ext), v in a_venir.items():
+        if v["quand"] < maintenant or not p or dom not in pays.i or ext not in pays.i:
+            continue
+        l, e = pays.buts(p, dom, ext)
         x = modele.probabilites(l, e)
-        sortie.append({"id": f"{d1}{m['date']}{m['dom']}", "quand": quand.strftime("%Y-%m-%dT%H:%M:%SZ"), "heure": bool(r.get("Time")),
-                       "dom": m["dom"], "ext": m["ext"], "bd": round(l, 2), "be": round(e, 2), "cotes": m["cotes"], "cotes25": cotes25(r),
-                       "pq": modele.explique(pays, p, m["dom"], m["ext"], maintenant.date() + timedelta(days=1)),
-                       "vus": int(min(p["vus"][pays.i[m["dom"]]], p["vus"][pays.i[m["ext"]]])),
-                       **{k: round(v, 4) if isinstance(v, float) else [[a, round(b, 4)] for a, b in v] for k, v in x.items()}})
+        sortie.append({"id": f"{d1}{v['quand'].astimezone(londres).date()}{dom}", "quand": v["quand"].strftime("%Y-%m-%dT%H:%M:%SZ"), "heure": v["heure"],
+                       "dom": dom, "ext": ext, "bd": round(l, 2), "be": round(e, 2), "cotes": v["cotes"], "cotes25": v["cotes25"], "bk": v["bk"],
+                       "pq": modele.explique(pays, p, dom, ext, maintenant.date() + timedelta(days=1)),
+                       "vus": int(min(p["vus"][pays.i[dom]], p["vus"][pays.i[ext]])),
+                       **{k: round(q, 4) if isinstance(q, float) else [[a, round(b, 4)] for a, b in q] for k, q in x.items()}})
     dernier = max(m["date"] for m in matchs if not m["div"])
     if garde is not None:
         garde[d1] = pays
@@ -102,18 +134,29 @@ def ligue(d1, d2, nom, prochains, maintenant, telecharge=telecharge, garde=None)
 
 def main():
     maintenant = datetime.now(timezone.utc)
-    prochains = lignes(telecharge("fixtures.csv"))
+    lire = lambda u: json.loads(telecharge(u))
+    try:
+        prochains = lignes(telecharge("fixtures.csv"))
+    except Exception as e:
+        prochains = []
+        print("fixtures.csv indisponible :", repr(e))
     sortie, pannes, garde = [], [], {}
     for d1, d2, nom in LIGUES:
         try:
-            sortie.append(ligue(d1, d2, nom, prochains, maintenant, garde=garde))
-            print(nom, ":", len(sortie[-1]["matchs"]), "matchs à venir, dernier résultat le", sortie[-1]["dernier"])
+            try:
+                flux = espn.affiches(FLUX[d1], maintenant, lire)
+            except Exception as e:
+                flux = []
+                print("  ESPN injoignable pour", nom, ":", repr(e))
+            sortie.append(ligue(d1, d2, nom, prochains, maintenant, garde=garde, flux=flux))
+            x = sortie[-1]["matchs"]
+            print(nom, ":", len(x), "matchs à venir dont", sum(1 for m in x if m["bk"]), "avec cotes ESPN, dernier résultat le", sortie[-1]["dernier"])
         except Exception as e:
             pannes.append(nom)
             print("ÉCHEC", nom, ":", repr(e))
         if d1 == "F1" and d1 in garde:
             try:
-                sortie.append(coupe.coupe(garde[d1], maintenant, lambda u: json.loads(telecharge(u))))
+                sortie.append(coupe.coupe(garde[d1], maintenant, lire))
                 print("Coupe de France :", [(m["dom"], m["ext"], m["modele"], bool(m["cotes"])) for m in sortie[-1]["matchs"]])
             except Exception as e:
                 pannes.append("Coupe de France")

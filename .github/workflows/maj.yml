@@ -4,6 +4,7 @@ on:
     branches: [main]
   schedule:
     - cron: "23 4 * * *"
+    - cron: "11 6-21 * * *"
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,6 +25,12 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install "numpy>=2,<3"
+      - id: jour
+        run: echo "j=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: .cache
+          key: resultats-${{ steps.jour.outputs.j }}
       - run: python maj.py
       - run: mkdir _site && cp index.html data.json manifest.webmanifest sw.js icone-*.png _site/
       - uses: actions/upload-pages-artifact@v5
