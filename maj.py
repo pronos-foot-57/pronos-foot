@@ -2,7 +2,7 @@
 import csv, io, json, os, sys, time, urllib.request
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
-import chasse, coupe, espn, modele
+import apprend, chasse, coupe, espn, modele
 
 SITE = "https://www.football-data.co.uk"
 LIGUES = [("F1", "F2", "Ligue 1"), ("E0", "E1", "Premier League"), ("SP1", "SP2", "Liga"),
@@ -79,7 +79,7 @@ def match(r, div):
             "cotes": cotes(r), **{c: nombre(r, c) for c in ("FTHG", "FTAG", "HST", "AST", "HS", "AS")}}
 
 
-def ligue(d1, d2, nom, prochains, maintenant, telecharge=resultats, garde=None, flux=()):
+def charge_pays(d1, d2, maintenant, telecharge=resultats):
     an = maintenant.year if maintenant.month >= 7 else maintenant.year - 1
     matchs = []
     for s in range(an - SAISONS + 1, an + 1):
@@ -90,7 +90,13 @@ def ligue(d1, d2, nom, prochains, maintenant, telecharge=resultats, garde=None, 
                     m = match(r, div)
                     if m["FTHG"] is not None and m["FTAG"] is not None:
                         matchs.append(m)
-    pays = modele.Pays(matchs)
+    return modele.Pays(matchs)
+
+
+def ligue(d1, d2, nom, prochains, maintenant, telecharge=resultats, garde=None, flux=(), pays=None):
+    an = maintenant.year if maintenant.month >= 7 else maintenant.year - 1
+    pays = pays or charge_pays(d1, d2, maintenant, telecharge)
+    matchs = pays.x
     p = pays.prepare(maintenant.date() + timedelta(days=1))
     debut = date(an, 7, 1)
     clubs = {c for m in matchs if not m["div"] and m["date"] >= debut for c in (m["dom"], m["ext"])}
@@ -140,7 +146,17 @@ def main():
     except Exception as e:
         prochains = []
         print("fixtures.csv indisponible :", repr(e))
-    sortie, pannes, garde = [], [], {}
+    sortie, pannes, garde, tous, appris = [], [], {}, {}, None
+    for d1, d2, nom in LIGUES:
+        try:
+            tous[d1] = charge_pays(d1, d2, maintenant)
+        except Exception as e:
+            print("  chargement", nom, ":", repr(e))
+    try:
+        modele.SUITE, appris = apprend.apprends(list(tous.values()), maintenant.date())
+        print("Apprentissage :", appris)
+    except Exception as e:
+        print("  apprentissage impossible, poids de départ gardés :", repr(e))
     for d1, d2, nom in LIGUES:
         try:
             try:
@@ -148,7 +164,7 @@ def main():
             except Exception as e:
                 flux = []
                 print("  ESPN injoignable pour", nom, ":", repr(e))
-            sortie.append(ligue(d1, d2, nom, prochains, maintenant, garde=garde, flux=flux))
+            sortie.append(ligue(d1, d2, nom, prochains, maintenant, garde=garde, flux=flux, pays=tous.get(d1)))
             x = sortie[-1]["matchs"]
             print(nom, ":", len(x), "matchs à venir dont", sum(1 for m in x if m["bk"]), "avec cotes ESPN, dernier résultat le", sortie[-1]["dernier"])
         except Exception as e:
@@ -167,7 +183,7 @@ def main():
     res = chasse.recents(maintenant, lambda c: lignes(resultats(c)), nombre, lit_date)
     print("Chasse :", len(moy), "matchs avec une cote moyenne,", sum(1 for m in moy if m["dk"]), "avec une cote fraîche,", len(res), "résultats récents")
     with open("data.json", "w", encoding="utf-8") as fic:
-        json.dump({"maj": maintenant.isoformat(timespec="seconds"), "pannes": pannes, "ligues": sortie, "chasse": moy, "res": res}, fic, ensure_ascii=False)
+        json.dump({"maj": maintenant.isoformat(timespec="seconds"), "pannes": pannes, "ligues": sortie, "chasse": moy, "res": res, "appris": appris}, fic, ensure_ascii=False)
 
 
 if __name__ == "__main__":

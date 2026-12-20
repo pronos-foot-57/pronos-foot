@@ -9,6 +9,14 @@ import numpy as np
 
 # poids : base domicile, base extérieur, buts, tirs cadrés, tirs, avantage du terrain, Elo
 POIDS = [-0.8477, -0.8521, 0.3736, 0.3985, 0.1814, 0.1335, 0.1875]
+SUITE = None         # [(jour, poids)] appris en cours de saison, voir apprend.py
+
+
+def poids_du(jour):
+    """Poids connus ce jour-là : jamais ceux appris avec des matchs postérieurs."""
+    return next((p for j, p in reversed(SUITE) if j <= jour), POIDS) if SUITE else POIDS
+
+
 # signal : (colonnes, demi-vie en jours, prudence en matchs)
 SIGNAUX = [(("FTHG", "FTAG"), 400, 4), (("HST", "AST"), 120, 3), (("HS", "AS"), 240, 1.5)]
 RHO = -0.09          # correction des petits scores
@@ -31,6 +39,7 @@ class Pays:
         v = lambda c: np.array([np.nan if r.get(c) is None else r[c] for r in matchs], float)
         self.y = [(v(c[0]), v(c[1])) for c, _, _ in SIGNAUX]
         self.elo_apres = self._elo()
+        self.memo = {}
 
     def _elo(self):
         """Elo après chaque match : liste de (jour, équipe, note), dans l'ordre."""
@@ -61,6 +70,11 @@ class Pays:
         return mh[0], ma[0], att, dfs
 
     def prepare(self, jour):
+        if jour not in self.memo:
+            self.memo[jour] = self._prepare(jour)
+        return self.memo[jour]
+
+    def _prepare(self, jour):
         """Calcule les forces avec les seuls matchs joués avant `jour`."""
         j = jour.toordinal()
         q = np.where((self.jour < j) & (self.jour > j - HISTOIRE))[0]
@@ -87,9 +101,10 @@ class Pays:
                 break
             note[e] = v
         vus = np.bincount(h[q], minlength=n) + np.bincount(a[q], minlength=n)
-        return {"f": f, "terrain": terrain, "note": note, "vus": vus}
+        return {"f": f, "terrain": terrain, "note": note, "vus": vus, "jour": j}
 
-    def buts(self, p, dom, ext):
+    def signaux(self, p, dom, ext):
+        """Deux lignes (domicile, extérieur) de sept signaux, dans l'ordre des poids."""
         d, e = self.i[dom], self.i[ext]
         sig = []
         for s in p["f"]:
@@ -99,15 +114,17 @@ class Pays:
             sig.append((math.log(mh * att[d] * dfs[e]), math.log(ma * att[e] * dfs[d])))
         t = p["terrain"][d]
         elo = (p["note"].get(dom, 1500) - p["note"].get(ext, 1500)) / 400
-        c = POIDS
-        return tuple(math.exp(c[k] + sum(c[2 + i] * sig[i][k] for i in range(3)) + sens * (c[5] * t + c[6] * elo))
-                     for k, sens in ((0, 1), (1, -1)))
+        return [[1.0, 0.0] + [z[0] for z in sig] + [t, elo], [0.0, 1.0] + [z[1] for z in sig] + [-t, -elo]]
+
+    def buts(self, p, dom, ext):
+        c = poids_du(p["jour"])
+        return tuple(math.exp(sum(a * b for a, b in zip(c, x))) for x in self.signaux(p, dom, ext))
 
 
 def explique(pays, p, dom, ext, jour):
     """Part de chaque facteur (valeurs de Shapley) et statistiques de la saison des deux clubs."""
     d, e = pays.i[dom], pays.i[ext]
-    c = POIDS
+    c = poids_du(p["jour"])
     ecarts = []
     for k, (mh, ma, att, dfs) in enumerate(p["f"]):
         ecarts.append((c[2 + k] * math.log(att[d] * dfs[e]), c[2 + k] * math.log(att[e] * dfs[d])))
