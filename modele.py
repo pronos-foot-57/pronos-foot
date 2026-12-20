@@ -104,6 +104,53 @@ class Pays:
                      for k, sens in ((0, 1), (1, -1)))
 
 
+def explique(pays, p, dom, ext, jour):
+    """Part de chaque facteur (valeurs de Shapley) et statistiques de la saison des deux clubs."""
+    d, e = pays.i[dom], pays.i[ext]
+    c = POIDS
+    ecarts = []
+    for k, (mh, ma, att, dfs) in enumerate(p["f"]):
+        ecarts.append((c[2 + k] * math.log(att[d] * dfs[e]), c[2 + k] * math.log(att[e] * dfs[d])))
+    t = c[5] * p["terrain"][d]
+    elo = c[6] * (p["note"].get(dom, 1500) - p["note"].get(ext, 1500)) / 400
+    groupes = {"buts": ecarts[0], "tirs": tuple(a + b for a, b in zip(ecarts[1], ecarts[2])), "terrain": (t, -t), "elo": (elo, -elo)}
+    final = [math.log(x) for x in pays.buts(p, dom, ext)]
+    depart = [final[k] - sum(g[k] for g in groupes.values()) for k in (0, 1)]
+    noms = list(groupes)
+
+    def proba(masque):
+        x = [math.exp(depart[k] + sum(groupes[n][k] for i, n in enumerate(noms) if masque >> i & 1)) for k in (0, 1)]
+        g = probabilites(*x)
+        return g["p1"], g["p2"]
+    val = [proba(m) for m in range(16)]
+    parts = {}
+    for i, n in enumerate(noms):
+        s = [0.0, 0.0]
+        for m in range(16):
+            if not m >> i & 1:
+                k = bin(m).count("1")
+                w = math.factorial(k) * math.factorial(3 - k) / 24
+                for z in (0, 1):
+                    s[z] += w * (val[m | 1 << i][z] - val[m][z])
+        parts[n] = [round(v, 4) for v in s]
+    debut = date(jour.year if jour.month >= 7 else jour.year - 1, 7, 1)
+    saison = [r for r in pays.x if debut <= r["date"] < jour]
+    division = {}
+    for r in saison:
+        division[r["dom"]] = division[r["ext"]] = r["div"]
+
+    def club(nom):
+        x = [(r, r["dom"] == nom) for r in saison if nom in (r["dom"], r["ext"])]
+        if not x:
+            return None
+        moy = lambda a, b: round(float(np.mean([v for v in (r[a] if h else r[b] for r, h in x) if v is not None] or [0])), 2)
+        rivaux = sorted((q for q, v in division.items() if v == division[nom]), key=lambda q: -p["note"].get(q, 1500))
+        forme = "".join("N" if r["FTHG"] == r["FTAG"] else "V" if (r["FTHG"] > r["FTAG"]) == h else "D" for r, h in x[-5:])
+        return {"n": len(x), "bp": moy("FTHG", "FTAG"), "bc": moy("FTAG", "FTHG"), "tp": moy("HST", "AST"), "tc": moy("AST", "HST"),
+                "elo": round(p["note"].get(nom, 1500)), "rang": rivaux.index(nom) + 1, "sur": len(rivaux), "div": division[nom], "forme": forme}
+    return {"depart": [round(v, 4) for v in val[0]], "parts": parts, "clubs": [club(dom), club(ext)]}
+
+
 def probabilites(l, m, rho=RHO):
     k = np.arange(11)
     fac = np.array([math.factorial(i) for i in k], float)

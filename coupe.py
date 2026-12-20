@@ -119,6 +119,7 @@ def coupe(pays, maintenant, telecharge_json):
                      "cotes25": buts[1] if buts and buts[0] == 2.5 else None, "vus": 99, "coupe": 1, "modele": bool(dom and ext)}
                 if dom and ext:
                     l, e = pays.buts(p, dom, ext)
+                    m["pq"] = modele.explique(pays, p, dom, ext, maintenant.date() + timedelta(days=1))
                 elif cotes:
                     l, e = depuis_cotes(cotes, buts)
                 else:

@@ -90,6 +90,7 @@ def ligue(d1, d2, nom, prochains, maintenant, telecharge=telecharge, garde=None)
         x = modele.probabilites(l, e)
         sortie.append({"id": f"{d1}{m['date']}{m['dom']}", "quand": quand.strftime("%Y-%m-%dT%H:%M:%SZ"), "heure": bool(r.get("Time")),
                        "dom": m["dom"], "ext": m["ext"], "bd": round(l, 2), "be": round(e, 2), "cotes": m["cotes"], "cotes25": cotes25(r),
+                       "pq": modele.explique(pays, p, m["dom"], m["ext"], maintenant.date() + timedelta(days=1)),
                        "vus": int(min(p["vus"][pays.i[m["dom"]]], p["vus"][pays.i[m["ext"]]])),
                        **{k: round(v, 4) if isinstance(v, float) else [[a, round(b, 4)] for a, b in v] for k, v in x.items()}})
     dernier = max(m["date"] for m in matchs if not m["div"])

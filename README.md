@@ -16,6 +16,8 @@ GitHub suspend les mises à jour programmées après 60 jours sans activité dan
 1. **Avec des cotes** (les tiennes, sinon la moyenne du marché) : la marge est retirée, puis les buts attendus sont calés dessus pour en tirer les paris sur les buts et les scores.
 2. **Sans cotes** : modèle seul (buts, tirs cadrés, tirs, avantage du terrain, Elo, deux divisions par pays), corrigé par les absents que tu saisis.
 
+La synthèse de chaque match répartit la probabilité entre les facteurs du modèle (valeurs de Shapley), puis montre la correction apportée par les cotes.
+
 ## Tests : 8 906 matchs, saisons 2021-22 à 2025-26
 
 Chaque saison est prédite avec des réglages appris sur les saisons d'avant.
