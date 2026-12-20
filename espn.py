@@ -7,7 +7,7 @@ JOURS = 16
 # nom football-data.co.uk -> mots à retrouver dans le nom ESPN (plusieurs essais possibles)
 ALIAS = {"Man City": ["manchester city"], "Man United": ["manchester united"], "Nott'm Forest": ["nottingham"], "Wolves": ["wolverhampton"],
          "West Brom": ["west bromwich"], "Ath Madrid": ["atletico"], "Ath Bilbao": ["athletic"], "Espanol": ["espanyol"], "La Coruna": ["coruna", "deportivo"],
-         "Inter": ["internazionale", "inter"], "FC Koln": ["cologne", "koln"], "Ein Frankfurt": ["frankfurt"], "M'gladbach": ["monchengladbach", "gladbach"],
+         "Inter": ["internazionale", "inter milan", "inter"], "Hamburg": ["hamburg", "hamburger"], "FC Koln": ["cologne", "koln"], "Ein Frankfurt": ["frankfurt"], "M'gladbach": ["monchengladbach", "gladbach"],
          "Bayern Munich": ["bayern"], "RB Leipzig": ["leipzig"], "Schalke 04": ["schalke"], "St Pauli": ["pauli"], "Werder Bremen": ["bremen"],
          "Paris SG": ["paris saint germain"], "Paris FC": ["paris fc"], "St Etienne": ["etienne"], "Rennes": ["rennes", "rennais"],
          "Brest": ["brest", "brestois"], "Greuther Furth": ["furth"], "Fortuna Dusseldorf": ["dusseldorf"], "Verona": ["verona"]}

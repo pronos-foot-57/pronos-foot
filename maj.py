@@ -2,7 +2,7 @@
 import csv, io, json, os, sys, time, urllib.request
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
-import apprend, chasse, coupe, espn, modele
+import apprend, chasse, coupe, espn, modele, sites
 
 SITE = "https://www.football-data.co.uk"
 LIGUES = [("F1", "F2", "Ligue 1"), ("E0", "E1", "Premier League"), ("SP1", "SP2", "Liga"),
@@ -180,10 +180,11 @@ def main():
     if not sortie:
         sys.exit("Aucune ligue récupérée : la page garde sa version précédente.")
     moy = chasse.affiches(prochains, sortie, maintenant, nombre, lit_date)
+    etat = sites.ajoute(sortie, moy, maintenant, lambda: json.loads(telecharge("https://pronos-foot-57.github.io/pronos-foot/data.json")))
     res = chasse.recents(maintenant, lambda c: lignes(resultats(c)), nombre, lit_date)
     print("Chasse :", len(moy), "matchs avec une cote moyenne,", sum(1 for m in moy if m["dk"]), "avec une cote fraîche,", len(res), "résultats récents")
     with open("data.json", "w", encoding="utf-8") as fic:
-        json.dump({"maj": maintenant.isoformat(timespec="seconds"), "pannes": pannes, "ligues": sortie, "chasse": moy, "res": res, "appris": appris}, fic, ensure_ascii=False)
+        json.dump({"maj": maintenant.isoformat(timespec="seconds"), "pannes": pannes, "ligues": sortie, "chasse": moy, "res": res, "appris": appris, "sites": etat}, fic, ensure_ascii=False)
 
 
 if __name__ == "__main__":
