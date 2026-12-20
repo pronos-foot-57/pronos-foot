@@ -114,11 +114,20 @@ def range_(etat, ligues, chasse):
         for o in g["m"]:
             q, vus = datetime.fromisoformat(o["quand"].replace("Z", "+00:00")), 0
             dom, ext = trouve(o["dom"]), trouve(o["ext"])
+            if not any((m["dom"], m["ext"]) == (dom, ext) for m in liste):
+                # même coup d'envoi et un mot du nom en commun, à condition qu'une seule affiche convienne
+                gros = lambda n: {w for w in espn.mots(n) if len(w) > 3}
+                proches = [m for m in liste if abs(datetime.fromisoformat(m["quand"].replace("Z", "+00:00")) - q) < timedelta(minutes=20)
+                           and (gros(m["dom"]) & gros(o["dom"]) or gros(m["ext"]) & gros(o["ext"]))]
+                if len(proches) == 1:
+                    dom, ext = proches[0]["dom"], proches[0]["ext"]
             for m in liste:
                 if abs(datetime.fromisoformat(m["quand"].replace("Z", "+00:00")) - q) > timedelta(hours=30):
                     continue
                 if m["dom"] == dom and m["ext"] == ext and dom != ext:
                     m.update(fr=o["fr"], ref=o["ref"], frt=g["t"])
+                    if "cotes" in m and not m["cotes"] and o["ref"]:
+                        m["cotes"] = [round(v, 2) for v in o["ref"]]
                     vus = 1
             n += vus
             if not vus and any(abs(datetime.fromisoformat(m["quand"].replace("Z", "+00:00")) - q) < timedelta(minutes=5) for m in liste):
