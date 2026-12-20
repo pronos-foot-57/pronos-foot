@@ -2,7 +2,7 @@
 import csv, io, json, sys, time, urllib.request
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
-import modele
+import coupe, modele
 
 SITE = "https://www.football-data.co.uk"
 LIGUES = [("F1", "F2", "Ligue 1"), ("E0", "E1", "Premier League"), ("SP1", "SP2", "Liga"),
@@ -11,7 +11,7 @@ SAISONS = 5          # saison en cours + 4 précédentes
 
 
 def telecharge(chemin):
-    q = urllib.request.Request(f"{SITE}/{chemin}", headers={"User-Agent": "pronos-foot (usage personnel)"})
+    q = urllib.request.Request(chemin if chemin.startswith("https://") else f"{SITE}/{chemin}", headers={"User-Agent": "pronos-foot (usage personnel)"})
     for essai in (1, 2, 3):
         try:
             time.sleep(0.5)
@@ -64,7 +64,7 @@ def match(r, div):
             "cotes": cotes(r), **{c: nombre(r, c) for c in ("FTHG", "FTAG", "HST", "AST", "HS", "AS")}}
 
 
-def ligue(d1, d2, nom, prochains, maintenant, telecharge=telecharge):
+def ligue(d1, d2, nom, prochains, maintenant, telecharge=telecharge, garde=None):
     an = maintenant.year if maintenant.month >= 7 else maintenant.year - 1
     matchs = []
     for s in range(an - SAISONS + 1, an + 1):
@@ -93,6 +93,8 @@ def ligue(d1, d2, nom, prochains, maintenant, telecharge=telecharge):
                        "vus": int(min(p["vus"][pays.i[m["dom"]]], p["vus"][pays.i[m["ext"]]])),
                        **{k: round(v, 4) if isinstance(v, float) else [[a, round(b, 4)] for a, b in v] for k, v in x.items()}})
     dernier = max(m["date"] for m in matchs if not m["div"])
+    if garde is not None:
+        garde[d1] = pays
     return {"code": d1, "nom": nom, "dernier": dernier.isoformat(), "matchs": sorted(sortie, key=lambda m: m["quand"]),
             "bilan": modele.verifie(pays, date(an, 7, 1))}
 
@@ -100,14 +102,21 @@ def ligue(d1, d2, nom, prochains, maintenant, telecharge=telecharge):
 def main():
     maintenant = datetime.now(timezone.utc)
     prochains = lignes(telecharge("fixtures.csv"))
-    sortie, pannes = [], []
+    sortie, pannes, garde = [], [], {}
     for d1, d2, nom in LIGUES:
         try:
-            sortie.append(ligue(d1, d2, nom, prochains, maintenant))
+            sortie.append(ligue(d1, d2, nom, prochains, maintenant, garde=garde))
             print(nom, ":", len(sortie[-1]["matchs"]), "matchs à venir, dernier résultat le", sortie[-1]["dernier"])
         except Exception as e:
             pannes.append(nom)
             print("ÉCHEC", nom, ":", repr(e))
+        if d1 == "F1" and d1 in garde:
+            try:
+                sortie.append(coupe.coupe(garde[d1], maintenant, lambda u: json.loads(telecharge(u))))
+                print("Coupe de France :", [(m["dom"], m["ext"], m["modele"], bool(m["cotes"])) for m in sortie[-1]["matchs"]])
+            except Exception as e:
+                pannes.append("Coupe de France")
+                print("ÉCHEC Coupe de France :", repr(e))
     if not sortie:
         sys.exit("Aucune ligue récupérée : la page garde sa version précédente.")
     with open("data.json", "w", encoding="utf-8") as fic:

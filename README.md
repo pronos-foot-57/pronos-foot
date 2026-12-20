@@ -1,6 +1,6 @@
 # ParionsSafe
 
-Probabilités des matchs de Ligue 1, Premier League, Liga, Serie A et Bundesliga, recalculées chaque nuit. Aucune IA, aucun jeton, aucun serveur à payer.
+Probabilités des matchs de Ligue 1, Premier League, Liga, Serie A et Bundesliga, recalculées chaque nuit. Coupe de France comprise (flux public non officiel d’ESPN). Aucune IA, aucun jeton, aucun serveur à payer.
 
 ## Installation
 
