@@ -2,12 +2,13 @@
 import csv, io, json, os, sys, time, urllib.request
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
-import apprend, chasse, coupe, espn, modele, sites
+import apprend, bilan, chasse, coupe, espn, modele, sites
 
 SITE = "https://www.football-data.co.uk"
 LIGUES = [("F1", "F2", "Ligue 1"), ("E0", "E1", "Premier League"), ("SP1", "SP2", "Liga"),
           ("I1", "I2", "Serie A"), ("D1", "D2", "Bundesliga")]
 FLUX = {"F1": "fra.1", "E0": "eng.1", "SP1": "esp.1", "I1": "ita.1", "D1": "ger.1"}
+PAGE = "https://pronos-foot-57.github.io/pronos-foot/data.json"
 CACHE = ".cache"     # fichiers de résultats gardés pour la journée
 SAISONS = 5          # saison en cours + 4 précédentes
 
@@ -180,11 +181,22 @@ def main():
     if not sortie:
         sys.exit("Aucune ligue récupérée : la page garde sa version précédente.")
     moy = chasse.affiches(prochains, sortie, maintenant, nombre, lit_date)
-    etat = sites.ajoute(sortie, moy, maintenant, lambda: json.loads(telecharge("https://pronos-foot-57.github.io/pronos-foot/data.json")))
+    try:                             # mémoire : elle voyage dans la page en ligne
+        page = json.loads(telecharge(f"{PAGE}?t={int(time.time())}"))
+    except Exception as e:
+        sys.exit(f"Page en ligne illisible ({type(e).__name__}) : on la garde telle quelle pour ne pas perdre le journal.")
+    etat = sites.ajoute(sortie, moy, maintenant, lambda: page)
+    journal = page.get("journal")
+    try:
+        journal = bilan.met_a_jour(json.loads(json.dumps(journal)), sortie, maintenant, lire, {**FLUX, "CDF": "fra.coupe_de_france"})
+    except Exception as e:
+        print("  bilan impossible, journal précédent gardé :", repr(e))
     res = chasse.recents(maintenant, lambda c: lignes(resultats(c)), nombre, lit_date)
+    if journal:
+        res = {**bilan.en_resultats(journal), **res}
     print("Chasse :", len(moy), "matchs avec une cote moyenne,", sum(1 for m in moy if m["dk"]), "avec une cote fraîche,", len(res), "résultats récents")
     with open("data.json", "w", encoding="utf-8") as fic:
-        json.dump({"maj": maintenant.isoformat(timespec="seconds"), "pannes": pannes, "ligues": sortie, "chasse": moy, "res": res, "appris": appris, "sites": etat}, fic, ensure_ascii=False)
+        json.dump({"maj": maintenant.isoformat(timespec="seconds"), "pannes": pannes, "ligues": sortie, "chasse": moy, "res": res, "appris": appris, "sites": etat, "journal": journal}, fic, ensure_ascii=False)
 
 
 if __name__ == "__main__":
