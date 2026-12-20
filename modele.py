@@ -1,0 +1,155 @@
+"""Modèle v3 : buts + tirs cadrés + tirs + avantage du terrain + Elo, deux divisions par pays.
+
+Chaque signal donne un nombre attendu par équipe. Une régression de Poisson, réglée sur
+les saisons 2019 à 2026 des cinq grands championnats, les combine en buts attendus. La page ajoute ensuite les absents et les cotes saisies.
+"""
+import math
+from datetime import date
+import numpy as np
+
+# poids : base domicile, base extérieur, buts, tirs cadrés, tirs, avantage du terrain, Elo
+POIDS = [-0.8477, -0.8521, 0.3736, 0.3985, 0.1814, 0.1335, 0.1875]
+# signal : (colonnes, demi-vie en jours, prudence en matchs)
+SIGNAUX = [(("FTHG", "FTAG"), 400, 4), (("HST", "AST"), 120, 3), (("HS", "AS"), 240, 1.5)]
+RHO = -0.09          # correction des petits scores
+HISTOIRE = 1100      # jours d'historique utilisés
+NIVEAU_D2 = 0.8      # niveau supposé d'une équipe de deuxième division
+
+
+class Pays:
+    """matchs : liste triée de dicts {date, div (0 ou 1), dom, ext, FTHG, FTAG, HST, AST, HS, AS}"""
+
+    def __init__(self, matchs):
+        self.x = matchs = sorted(matchs, key=lambda r: r["date"])
+        noms = sorted({r["dom"] for r in matchs} | {r["ext"] for r in matchs})
+        self.i = {e: k for k, e in enumerate(noms)}
+        self.n = len(noms)
+        self.jour = np.array([r["date"].toordinal() for r in matchs])
+        self.h = np.array([self.i[r["dom"]] for r in matchs])
+        self.a = np.array([self.i[r["ext"]] for r in matchs])
+        self.div = np.array([r["div"] for r in matchs])
+        v = lambda c: np.array([np.nan if r.get(c) is None else r[c] for r in matchs], float)
+        self.y = [(v(c[0]), v(c[1])) for c, _, _ in SIGNAUX]
+        self.elo_apres = self._elo()
+
+    def _elo(self):
+        """Elo après chaque match : liste de (jour, équipe, note), dans l'ordre."""
+        note, suite = {}, []
+        for r in self.x:
+            for e in (r["dom"], r["ext"]):
+                note.setdefault(e, 1500 - 200 * r["div"])
+            ecart = r["FTHG"] - r["FTAG"]
+            attendu = 1 / (1 + 10 ** (-(note[r["dom"]] + 65 - note[r["ext"]]) / 400))
+            d = 20 * (1 + math.log1p(abs(ecart)) if ecart else 1) / 1.3 * (0.5 + 0.5 * np.sign(ecart) - attendu)
+            note[r["dom"]] += d
+            note[r["ext"]] -= d
+            suite.append((r["date"].toordinal(), r["dom"], note[r["dom"]]))
+            suite.append((r["date"].toordinal(), r["ext"], note[r["ext"]]))
+        return suite
+
+    def _forces(self, q, w, yh, ya, base, prudence):
+        n, h, a, div = self.n, self.h[q], self.a[q], self.div[q]
+        moy = lambda y: np.array([(w * y)[div == d].sum() / max(w[div == d].sum(), 1e-9) for d in (0, 1)])
+        mh, ma = moy(yh), moy(ya)
+        k = prudence * (mh[0] + ma[0]) / 2
+        s = lambda i, v: np.bincount(i, v, n)
+        pour, contre = s(h, w * yh) + s(a, w * ya), s(h, w * ya) + s(a, w * yh)
+        att, dfs = base.copy(), 1 / base
+        for _ in range(12):
+            att = (pour + k * base) / (s(h, w * mh[div] * dfs[a]) + s(a, w * ma[div] * dfs[h]) + k)
+            dfs = (contre + k / base) / (s(h, w * ma[div] * att[a]) + s(a, w * mh[div] * att[h]) + k)
+        return mh[0], ma[0], att, dfs
+
+    def prepare(self, jour):
+        """Calcule les forces avec les seuls matchs joués avant `jour`."""
+        j = jour.toordinal()
+        q = np.where((self.jour < j) & (self.jour > j - HISTOIRE))[0]
+        if len(q) < 100 or not (self.div[q] == 0).any():
+            return None
+        n, h, a = self.n, self.h, self.a
+        w = 0.5 ** ((j - self.jour[q]) / 240)
+        poids = np.bincount(h[q], w, n) + np.bincount(a[q], w, n)
+        en_d2 = np.bincount(h[q], w * self.div[q], n) + np.bincount(a[q], w * self.div[q], n)
+        base = NIVEAU_D2 ** np.divide(en_d2, poids, out=np.ones(n), where=poids > 0)
+        f = []
+        for (yh, ya), (_, vie, prudence) in zip(self.y, SIGNAUX):
+            ok = q[~(np.isnan(yh[q]) | np.isnan(ya[q]))]
+            f.append(self._forces(ok, 0.5 ** ((j - self.jour[ok]) / vie), yh[ok], ya[ok], base, prudence) if len(ok) > 100 else None)
+        mh, ma, att, dfs = f[0]
+        r = q[self.div[q] == 0]
+        w = 0.5 ** ((j - self.jour[r]) / 400)
+        yh, ya = self.y[0]
+        ecart = (yh[r] - mh * att[h[r]] * dfs[a[r]]) - (ya[r] - ma * att[a[r]] * dfs[h[r]])
+        terrain = np.bincount(h[r], w * ecart, n) / (np.bincount(h[r], w, n) + 15)
+        note = {}
+        for d, e, v in self.elo_apres:
+            if d >= j:
+                break
+            note[e] = v
+        vus = np.bincount(h[q], minlength=n) + np.bincount(a[q], minlength=n)
+        return {"f": f, "terrain": terrain, "note": note, "vus": vus}
+
+    def buts(self, p, dom, ext):
+        d, e = self.i[dom], self.i[ext]
+        sig = []
+        for s in p["f"]:
+            if s is None:            # tirs absents : on se rabat sur rien plutôt que d'inventer
+                raise ValueError("statistiques de tirs manquantes")
+            mh, ma, att, dfs = s
+            sig.append((math.log(mh * att[d] * dfs[e]), math.log(ma * att[e] * dfs[d])))
+        t = p["terrain"][d]
+        elo = (p["note"].get(dom, 1500) - p["note"].get(ext, 1500)) / 400
+        c = POIDS
+        return tuple(math.exp(c[k] + sum(c[2 + i] * sig[i][k] for i in range(3)) + sens * (c[5] * t + c[6] * elo))
+                     for k, sens in ((0, 1), (1, -1)))
+
+
+def probabilites(l, m, rho=RHO):
+    k = np.arange(11)
+    fac = np.array([math.factorial(i) for i in k], float)
+    g = np.outer(np.exp(-l) * l ** k / fac, np.exp(-m) * m ** k / fac)
+    g[0, 0] *= 1 - l * m * rho; g[0, 1] *= 1 + l * rho; g[1, 0] *= 1 + m * rho; g[1, 1] *= 1 - rho
+    g /= g.sum()
+    i, j = np.indices(g.shape)
+    s = lambda c: float(g[c].sum())
+    top = np.argsort(-g, axis=None)[:3]
+    return {"p1": s(i > j), "pn": s(i == j), "p2": s(i < j), "plus25": s(i + j > 2), "deux": s((i > 0) & (j > 0)),
+            "scores": [[f"{x // 11}-{x % 11}", float(g.flat[x])] for x in top]}
+
+
+def hors_marge(cotes):
+    s = sum(1 / c for c in cotes)
+    return [1 / c / s for c in cotes]
+
+
+def verifie(pays, debut, fin=None):
+    """Rejoue les matchs de première division avec les seules infos d'avant leur jour."""
+    jour = p = None
+    n = ok = dom = 0
+    annonce = logm = logc = 0.0
+    nc = okc = okmc = 0
+    paris = []
+    for r in pays.x:
+        if r["div"] or r["date"] < debut or (fin and r["date"] > fin):
+            continue
+        if r["date"] != jour:
+            jour, p = r["date"], pays.prepare(r["date"])
+        if not p:
+            continue
+        x = probabilites(*pays.buts(p, r["dom"], r["ext"]))
+        q = [x["p1"], x["pn"], x["p2"]]
+        reel = 0 if r["FTHG"] > r["FTAG"] else 1 if r["FTHG"] == r["FTAG"] else 2
+        bon = q.index(max(q)) == reel
+        n += 1; ok += bon; dom += reel == 0; annonce += max(q)
+        c = r.get("cotes")
+        if c:
+            z = hors_marge(c)
+            nc += 1; okmc += bon; okc += z.index(max(z)) == reel
+            logm -= math.log(q[reel]); logc -= math.log(z[reel])
+            paris += [(c[k] - 1 if k == reel else -1) for k in range(3) if q[k] * c[k] > 1.05]
+    if not n:
+        return None
+    return {"n": n, "juste": ok / n, "annonce": annonce / n, "domicile": dom / n, "nc": nc,
+            "juste_modele": okmc / nc if nc else None, "juste_cotes": okc / nc if nc else None,
+            "log_modele": logm / nc if nc else None, "log_cotes": logc / nc if nc else None,
+            "paris": len(paris), "rendement": sum(paris) / len(paris) if paris else None}
